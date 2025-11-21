@@ -1,0 +1,163 @@
+version: "3.9"
+
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: mannytransfer-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:-mannytransfer}
+      POSTGRES_USER: ${DB_USERNAME:-mannytransfer}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-supersecret}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-mannytransfer}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: mannytransfer-redis
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    volumes:
+      - redis-data:/data
+
+  mailhog:
+    image: mailhog/mailhog:v1.0.1
+    container_name: mannytransfer-mailhog
+    restart: unless-stopped
+    ports:
+      - "${MAILHOG_SMTP_PORT:-1025}:1025"
+      - "${MAILHOG_HTTP_PORT:-8025}:8025"
+
+  api:
+    build:
+      context: ./api
+      target: app
+    container_name: mannytransfer-api
+    restart: unless-stopped
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+      APP_URL: ${APP_URL:-https://localhost}
+      DB_HOST: db
+      DB_PORT: ${DB_PORT:-5432}
+      DB_DATABASE: ${DB_DATABASE:-mannytransfer}
+      DB_USERNAME: ${DB_USERNAME:-mannytransfer}
+      DB_PASSWORD: ${DB_PASSWORD:-supersecret}
+      REDIS_HOST: redis
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      QUEUE_CONNECTION: redis
+    volumes:
+      - ./api:/var/www/html
+      - composer-cache:/tmp/composer-cache
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  worker:
+    build:
+      context: ./api
+      target: app
+    container_name: mannytransfer-worker
+    restart: unless-stopped
+    command: ["sh", "-c", "if [ -f artisan ]; then php artisan queue:work --verbose --tries=3 --timeout=90; else echo 'artisan not found, waiting for application scaffold'; tail -f /dev/null; fi"]
+    working_dir: /var/www/html
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+      APP_URL: ${APP_URL:-https://localhost}
+      DB_HOST: db
+      DB_PORT: ${DB_PORT:-5432}
+      DB_DATABASE: ${DB_DATABASE:-mannytransfer}
+      DB_USERNAME: ${DB_USERNAME:-mannytransfer}
+      DB_PASSWORD: ${DB_PASSWORD:-supersecret}
+      REDIS_HOST: redis
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      QUEUE_CONNECTION: redis
+    volumes:
+      - ./api:/var/www/html
+      - composer-cache:/tmp/composer-cache
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  scheduler:
+    build:
+      context: ./api
+      target: app
+    container_name: mannytransfer-scheduler
+    restart: unless-stopped
+    command: ["sh", "-c", "while true; do php artisan schedule:run --verbose --no-interaction; sleep 60; done"]
+    working_dir: /var/www/html
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+      APP_URL: ${APP_URL:-https://localhost}
+      DB_HOST: db
+      DB_PORT: ${DB_PORT:-5432}
+      DB_DATABASE: ${DB_DATABASE:-mannytransfer}
+      DB_USERNAME: ${DB_USERNAME:-mannytransfer}
+      DB_PASSWORD: ${DB_PASSWORD:-supersecret}
+      REDIS_HOST: redis
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      QUEUE_CONNECTION: redis
+    volumes:
+      - ./api:/var/www/html
+      - composer-cache:/tmp/composer-cache
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  web:
+    build:
+      context: ./deploy/nginx
+    container_name: mannytransfer-web
+    restart: unless-stopped
+    ports:
+      - "${APP_SECURE_PORT:-443}:8443"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-localhost}
+    volumes:
+      - ./api:/var/www/html:ro
+      - ./client/dist:/var/www/client:ro
+      - ./deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ${NGINX_SSL_CERT:-./certs/localhost.pem}:/etc/nginx/certs/localhost.pem:ro
+      - ${NGINX_SSL_KEY:-./certs/localhost-key.pem}:/etc/nginx/certs/localhost-key.pem:ro
+    depends_on:
+      api:
+        condition: service_started
+
+  client:
+    build:
+      context: ./client
+    container_name: mannytransfer-client
+    restart: unless-stopped
+    ports:
+      - "${CLIENT_DEV_PORT:-5173}:5173"
+    environment:
+      VITE_API_BASE_URL: ${APP_URL:-https://localhost}/api
+    volumes:
+      - ./client:/app
+      - npm-cache:/home/node/.npm
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "5173"]
+    depends_on:
+      api:
+        condition: service_started
+
+volumes:
+  db-data:
+  redis-data:
+  composer-cache:
+  npm-cache:

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4F46E5" />
+      <stop offset="100%" stop-color="#F59E0B" />
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="24" fill="#0B1120" />
+  <path d="M42 35h20l6 10 6-10h20l-26 43z" fill="url(#grad)" />
+  <path d="M44 81h16l4 6 4-6h16l-20 32z" fill="#F59E0B" opacity="0.85" />
+</svg>

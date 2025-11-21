@@ -1,0 +1,15 @@
+.env
+.env.*
+/vendor/
+/node_modules/
+/storage/
+.idea/
+.vscode/
+.DS_Store
+certs/*.pem
+certs/*.crt
+certs/*.key
+client/node_modules
+client/dist
+api/vendor
+api/storage
